@@ -41,14 +41,24 @@ def long_field(default: int = 0):
     return field(default=default, metadata={'binary_size': 8, 'unsigned': False})
 
 
+def uint_field(default: int = 0):
+    """Create a native IL2CPP uint32 field (counts/indices are not pointers)."""
+    return field(default=default, metadata={'binary_size': 4, 'unsigned': True})
+
+
+def uint_version_field(min_ver: float = 0, max_ver: float = 99, default: int = 0):
+    """Create a versioned uint32 field."""
+    return version_field(min_ver=min_ver, max_ver=max_ver, default=default, binary_size=4, unsigned=True)
+
+
 def ptr_field(default: int = 0):
-    """Create a pointer field (8 bytes) for 64-bit structures."""
-    return field(default=default, metadata={'binary_size': 8, 'unsigned': True})
+    """Create a native-width pointer field (4 bytes on ARM32, 8 on ARM64)."""
+    return field(default=default, metadata={'native_pointer': True, 'unsigned': True})
 
 
 def ptr_version_field(min_ver: float = 0, max_ver: float = 99, default: int = 0):
-    """Create a pointer field (8 bytes) with version constraints."""
-    return version_field(min_ver=min_ver, max_ver=max_ver, default=default, binary_size=8, unsigned=True)
+    """Create a versioned native-width pointer field."""
+    return version_field(min_ver=min_ver, max_ver=max_ver, default=default, unsigned=True, native_pointer=True)
 
 
 # ============================================================
@@ -441,83 +451,65 @@ class Il2CppRGCTXDefinition:
 
 @dataclass
 class Il2CppCodeRegistration:
-    """Code registration structure. All fields are pointer-sized (8 bytes on 64-bit)."""
-    # Version <= 24.1
-    method_pointers_count: int = ptr_version_field(max_ver=24.1, default=0)
+    """IL2CPP code registration; counts are uint32 and pointers are native-width."""
+    method_pointers_count: int = uint_version_field(max_ver=24.1, default=0)
     method_pointers: int = ptr_version_field(max_ver=24.1, default=0)
-    # Version <= 21
-    delegate_wrappers_from_native_to_managed_count: int = ptr_version_field(max_ver=21, default=0)
+    delegate_wrappers_from_native_to_managed_count: int = uint_version_field(max_ver=21, default=0)
     delegate_wrappers_from_native_to_managed: int = ptr_version_field(max_ver=21, default=0)
-    # Version 22+
-    reverse_pinvoke_wrapper_count: int = ptr_version_field(min_ver=22, default=0)
+    reverse_pinvoke_wrapper_count: int = uint_version_field(min_ver=22, default=0)
     reverse_pinvoke_wrappers: int = ptr_version_field(min_ver=22, default=0)
-    # Version <= 22
-    delegate_wrappers_from_managed_to_native_count: int = ptr_version_field(max_ver=22, default=0)
+    delegate_wrappers_from_managed_to_native_count: int = uint_version_field(max_ver=22, default=0)
     delegate_wrappers_from_managed_to_native: int = ptr_version_field(max_ver=22, default=0)
-    marshaling_functions_count: int = ptr_version_field(max_ver=22, default=0)
+    marshaling_functions_count: int = uint_version_field(max_ver=22, default=0)
     marshaling_functions: int = ptr_version_field(max_ver=22, default=0)
-    # Version 21-22
-    ccw_marshaling_functions_count: int = ptr_version_field(min_ver=21, max_ver=22, default=0)
+    ccw_marshaling_functions_count: int = uint_version_field(min_ver=21, max_ver=22, default=0)
     ccw_marshaling_functions: int = ptr_version_field(min_ver=21, max_ver=22, default=0)
-    # All versions
-    generic_method_pointers_count: int = ptr_field(0)
+    generic_method_pointers_count: int = uint_field(0)
     generic_method_pointers: int = ptr_field(0)
-    # Version 24.5 and 27.1+
     generic_adjustor_thunks: int = ptr_version_field(min_ver=24.5, default=0)
-    invoker_pointers_count: int = ptr_field(0)
+    invoker_pointers_count: int = uint_field(0)
     invoker_pointers: int = ptr_field(0)
-    # Version <= 24.5
-    custom_attribute_count: int = ptr_version_field(max_ver=24.5, default=0)
+    custom_attribute_count: int = uint_version_field(max_ver=24.5, default=0)
     custom_attribute_generators: int = ptr_version_field(max_ver=24.5, default=0)
-    # Version 21-22
-    guid_count: int = ptr_version_field(min_ver=21, max_ver=22, default=0)
+    guid_count: int = uint_version_field(min_ver=21, max_ver=22, default=0)
     guids: int = ptr_version_field(min_ver=21, max_ver=22, default=0)
-    # Version 22+
-    unresolved_virtual_call_count: int = ptr_version_field(min_ver=22, default=0)
+    unresolved_virtual_call_count: int = uint_version_field(min_ver=22, default=0)
     unresolved_virtual_call_pointers: int = ptr_version_field(min_ver=22, default=0)
-    # Version 29.1+
     unresolved_instance_call_pointers: int = ptr_version_field(min_ver=29.1, default=0)
     unresolved_static_call_pointers: int = ptr_version_field(min_ver=29.1, default=0)
-    # Version 23+
-    interop_data_count: int = ptr_version_field(min_ver=23, default=0)
+    interop_data_count: int = uint_version_field(min_ver=23, default=0)
     interop_data: int = ptr_version_field(min_ver=23, default=0)
-    # Version 24.3+
-    windows_runtime_factory_count: int = ptr_version_field(min_ver=24.3, default=0)
+    windows_runtime_factory_count: int = uint_version_field(min_ver=24.3, default=0)
     windows_runtime_factory_table: int = ptr_version_field(min_ver=24.3, default=0)
-    # Version 24.2+
-    code_gen_modules_count: int = ptr_version_field(min_ver=24.2, default=0)
+    code_gen_modules_count: int = uint_version_field(min_ver=24.2, default=0)
     code_gen_modules: int = ptr_version_field(min_ver=24.2, default=0)
-
 
 @dataclass
 class Il2CppMetadataRegistration:
-    """Metadata registration structure. All fields are pointer-sized (8 bytes on 64-bit)."""
-    generic_classes_count: int = ptr_field(0)
+    """IL2CPP metadata registration; counts are uint32 and pointers are native-width."""
+    generic_classes_count: int = uint_field(0)
     generic_classes: int = ptr_field(0)
-    generic_insts_count: int = ptr_field(0)
+    generic_insts_count: int = uint_field(0)
     generic_insts: int = ptr_field(0)
-    generic_method_table_count: int = ptr_field(0)
+    generic_method_table_count: int = uint_field(0)
     generic_method_table: int = ptr_field(0)
-    types_count: int = ptr_field(0)
+    types_count: int = uint_field(0)
     types: int = ptr_field(0)
-    method_specs_count: int = ptr_field(0)
+    method_specs_count: int = uint_field(0)
     method_specs: int = ptr_field(0)
-    # Version <= 16
-    method_references_count: int = ptr_version_field(max_ver=16, default=0)
+    method_references_count: int = uint_version_field(max_ver=16, default=0)
     method_references: int = ptr_version_field(max_ver=16, default=0)
-    field_offsets_count: int = ptr_field(0)
+    field_offsets_count: int = uint_field(0)
     field_offsets: int = ptr_field(0)
-    type_definitions_sizes_count: int = ptr_field(0)
+    type_definitions_sizes_count: int = uint_field(0)
     type_definitions_sizes: int = ptr_field(0)
-    # Version 19+
-    metadata_usages_count: int = ptr_version_field(min_ver=19, default=0)
+    metadata_usages_count: int = uint_version_field(min_ver=19, default=0)
     metadata_usages: int = ptr_version_field(min_ver=19, default=0)
-
 
 @dataclass
 class Il2CppType:
     """IL2CPP type representation."""
-    datapoint: int = ulong_field(0)  # ulong (8 bytes)
+    datapoint: int = ptr_field(0)  # native-width union payload
     bits: int = 0  # uint (4 bytes)
 
     # Parsed values (set after reading)
@@ -616,8 +608,8 @@ class Il2CppGenericContext:
 
 @dataclass
 class Il2CppGenericInst:
-    """Generic instantiation. All fields are pointer-sized (8 bytes on 64-bit)."""
-    type_argc: int = ptr_field(0)
+    """Generic instantiation: uint32 argc followed by an aligned native pointer."""
+    type_argc: int = uint_field(0)
     type_argv: int = ptr_field(0)
 
 
@@ -658,24 +650,21 @@ class Il2CppMethodSpec:
 
 @dataclass
 class Il2CppCodeGenModule:
-    """Code generation module. All fields are pointer-sized (8 bytes on 64-bit)."""
+    """Code generation module with uint32 counts and native-width pointers."""
     module_name: int = ptr_field(0)
-    method_pointer_count: int = long_field(0)
+    method_pointer_count: int = uint_field(0)
     method_pointers: int = ptr_field(0)
-    # Version 24.5 and 27.1+
-    adjustor_thunk_count: int = ptr_version_field(min_ver=24.5, default=0)
+    adjustor_thunk_count: int = uint_version_field(min_ver=24.5, default=0)
     adjustor_thunks: int = ptr_version_field(min_ver=24.5, default=0)
     invoker_indices: int = ptr_field(0)
-    reverse_pinvoke_wrapper_count: int = ptr_field(0)
+    reverse_pinvoke_wrapper_count: int = uint_field(0)
     reverse_pinvoke_wrapper_indices: int = ptr_field(0)
-    rgctx_ranges_count: int = long_field(0)
+    rgctx_ranges_count: int = uint_field(0)
     rgctx_ranges: int = ptr_field(0)
-    rgctxs_count: int = long_field(0)
+    rgctxs_count: int = uint_field(0)
     rgctxs: int = ptr_field(0)
     debugger_metadata: int = ptr_field(0)
-    # Version 27-27.2
     custom_attribute_cache_generator: int = ptr_version_field(min_ver=27, max_ver=27.2, default=0)
-    # Version 27+
     module_initializer: int = ptr_version_field(min_ver=27, default=0)
     static_constructor_type_indices: int = ptr_version_field(min_ver=27, default=0)
     metadata_registration: int = ptr_version_field(min_ver=27, default=0)
