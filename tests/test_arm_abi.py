@@ -5,6 +5,7 @@ from il2cpp_dumper_py.io.binary_stream import BinaryStream
 from il2cpp_dumper_py.il2cpp.structures import (
     Il2CppCodeRegistration,
     Il2CppMetadataRegistration,
+    Il2CppGenericMethodFunctionsDefinitions,
 )
 
 
@@ -62,6 +63,17 @@ class NativeAbiTests(unittest.TestCase):
 
     def test_arm64_layout(self):
         self._exercise(False)
+
+    def test_generic_method_index_is_unsigned_uint32(self):
+        stream = BinaryStream(struct.pack('<IIII', 0xF0000001, 3, 4, 5))
+        stream.is_32bit = True
+        stream.version = 31.0
+        parsed = stream.read_class_fast(Il2CppGenericMethodFunctionsDefinitions)
+        self.assertEqual(parsed.generic_method_index, 0xF0000001)
+        self.assertEqual(parsed.indices.method_index, 3)
+        self.assertEqual(parsed.indices.invoker_index, 4)
+        self.assertEqual(parsed.indices.adjustor_thunk, 5)
+        self.assertEqual(stream.position, 16)
 
 
 if __name__ == "__main__":
