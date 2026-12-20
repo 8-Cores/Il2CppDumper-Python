@@ -381,8 +381,21 @@ class Il2Cpp(BinaryStream, ABC):
             self.method_specs = []
 
         # Build method spec lookup
-        for table in self._generic_method_table:
-            method_spec = self.method_specs[table.generic_method_index]
+        for table_index, table in enumerate(self._generic_method_table):
+            method_spec_index = table.generic_method_index
+            if method_spec_index < 0 or method_spec_index >= len(self.method_specs):
+                entry_size = self.size_of(Il2CppGenericMethodFunctionsDefinitions)
+                entry_va = mr.generic_method_table + table_index * entry_size
+                indices = table.indices
+                raise ValueError(
+                    "Invalid generic_method_index in generic method table: "
+                    f"entry={table_index}/{len(self._generic_method_table)}, "
+                    f"entry_va=0x{entry_va:X}, entry_size={entry_size}, "
+                    f"generic_method_index={method_spec_index} (0x{method_spec_index:X}), "
+                    f"method_specs_count={len(self.method_specs)}, "
+                    f"indices={indices}"
+                )
+            method_spec = self.method_specs[method_spec_index]
             method_def_index = method_spec.method_definition_index
 
             if method_def_index not in self.method_definition_method_specs:
