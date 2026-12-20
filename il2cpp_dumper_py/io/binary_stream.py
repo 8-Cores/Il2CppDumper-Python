@@ -98,6 +98,11 @@ class BinaryStream:
             if field_info.metadata.get('native_pointer', False):
                 format_parts.append('I' if self.is_32bit else 'Q')
                 field_names.append(field_info.name)
+            elif field_info.metadata.get('native_count', False):
+                # C++ aligns the following pointer to pointer width; represent
+                # the uint32 count plus its ARM64 padding as one 64-bit slot.
+                format_parts.append('I' if self.is_32bit else 'Q')
+                field_names.append(field_info.name)
             elif binary_size is not None:
                 # Explicit size specified
                 if binary_size == 1:
@@ -484,6 +489,8 @@ class BinaryStream:
         if field_info and hasattr(field_info, 'metadata'):
             if field_info.metadata.get('native_pointer', False):
                 return self.read_uint_ptr()
+            if field_info.metadata.get('native_count', False):
+                return self.read_uint32() if self.is_32bit else self.read_uint64()
             binary_size = field_info.metadata.get('binary_size')
             unsigned = field_info.metadata.get('unsigned', False)
             if binary_size is not None:
@@ -688,6 +695,8 @@ class BinaryStream:
         # Check for explicit binary_size metadata first
         if field_info and hasattr(field_info, 'metadata'):
             if field_info.metadata.get('native_pointer', False):
+                return 4 if self.is_32bit else 8
+            if field_info.metadata.get('native_count', False):
                 return 4 if self.is_32bit else 8
             binary_size = field_info.metadata.get('binary_size')
             if binary_size is not None:
