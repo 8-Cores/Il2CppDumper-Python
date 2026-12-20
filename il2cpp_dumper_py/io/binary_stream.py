@@ -23,11 +23,11 @@ T = TypeVar('T')
 
 # Cache for compiled struct reading strategies
 # Key: (dataclass_type, version) -> (struct_format, field_names, struct_size, nested_fields)
-_STRUCT_CACHE: Dict[Tuple[type, float], Tuple[str, List[str], int, Dict[str, type]]] = {}
+_STRUCT_CACHE: Dict[Tuple[type, float, bool], Tuple[str, List[str], int, Dict[str, type]]] = {}
 
 # Cache for struct sizes
 # Key: (dataclass_type, version) -> size
-_SIZE_CACHE: Dict[Tuple[type, float], int] = {}
+_SIZE_CACHE: Dict[Tuple[type, float, bool], int] = {}
 
 
 class BinaryStream:
@@ -69,7 +69,7 @@ class BinaryStream:
         Returns:
             Tuple of (struct_format, field_names, struct_size, nested_field_types)
         """
-        cache_key = (cls, self.version)
+        cache_key = (cls, self.version, self.is_32bit)
         if cache_key in _STRUCT_CACHE:
             return _STRUCT_CACHE[cache_key]
 
@@ -95,7 +95,10 @@ class BinaryStream:
                 binary_size = field_info.metadata.get('binary_size')
                 unsigned = field_info.metadata.get('unsigned', True)
 
-            if binary_size is not None:
+            if field_info.metadata.get('native_pointer', False):
+                format_parts.append('I' if self.is_32bit else 'Q')
+                field_names.append(field_info.name)
+            elif binary_size is not None:
                 # Explicit size specified
                 if binary_size == 1:
                     format_parts.append('B' if unsigned else 'b')
@@ -479,6 +482,8 @@ class BinaryStream:
         # Handle primitive types
         # First check for explicit binary_size metadata
         if field_info and hasattr(field_info, 'metadata'):
+            if field_info.metadata.get('native_pointer', False):
+                return self.read_uint_ptr()
             binary_size = field_info.metadata.get('binary_size')
             unsigned = field_info.metadata.get('unsigned', False)
             if binary_size is not None:
@@ -658,7 +663,7 @@ class BinaryStream:
             return self._primitive_size(cls)
 
         # Check cache first
-        cache_key = (cls, self.version)
+        cache_key = (cls, self.version, self.is_32bit)
         if cache_key in _SIZE_CACHE:
             return _SIZE_CACHE[cache_key]
 
@@ -682,6 +687,8 @@ class BinaryStream:
         """Calculate the size of a field."""
         # Check for explicit binary_size metadata first
         if field_info and hasattr(field_info, 'metadata'):
+            if field_info.metadata.get('native_pointer', False):
+                return 4 if self.is_32bit else 8
             binary_size = field_info.metadata.get('binary_size')
             if binary_size is not None:
                 return binary_size
