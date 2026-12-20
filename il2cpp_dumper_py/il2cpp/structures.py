@@ -638,7 +638,7 @@ class Il2CppArrayType:
 @dataclass
 class Il2CppGenericMethodFunctionsDefinitions:
     """Generic method function definitions."""
-    generic_method_index: int = 0
+    generic_method_index: int = uint_field(0)
     indices: Optional['Il2CppGenericMethodIndices'] = None
 
 
