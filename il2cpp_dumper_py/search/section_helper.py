@@ -36,8 +36,8 @@ class SectionHelper:
     3. Symbol search: Look for exported symbols (g_CodeRegistration, etc.)
     """
 
-    # "mscorlib.dll\x00" in bytes
-    FEATURE_BYTES = b"mscorlib.dll\x00"
+    # Common generated module names across Unity/IL2CPP builds.
+    FEATURE_BYTES = (b"mscorlib.dll\x00", b"Assembly-CSharp.dll\x00")
 
     def __init__(
         self,
@@ -182,100 +182,79 @@ class SectionHelper:
         return 0
 
     def _find_metadata_registration_v21(self) -> int:
-        """Find MetadataRegistration for v21+ (looks for two type counts with a pointer between)."""
+        """Find v27+ MetadataRegistration using its real ARM32/ARM64 field layout.
+
+        Counts are uint32 on both architectures; pointers are native-width.
+        The two metadata-derived type-definition counts are fields 10 and 12.
+        Candidate validation must inspect field 7 (types), not field 13
+        (typeDefinitionsSizes), because the latter is an array of offsets/sizes.
+        """
         import struct
 
-        # Get raw data for fast search
         raw_data = self._il2cpp._stream.getvalue()
         ptr_size = self._il2cpp.pointer_size
         type_count = self._type_definitions_count
+        count_bytes = struct.pack('<I', type_count)
 
-        # Pack the type count we're looking for
-        if ptr_size == 8:
-            count_bytes = struct.pack('<Q', type_count)
-        else:
-            count_bytes = struct.pack('<I', type_count)
+        def read_ptr(offset):
+            if offset < 0 or offset + ptr_size > len(raw_data):
+                return 0
+            return struct.unpack_from('<I' if ptr_size == 4 else '<Q',
+                                      raw_data, offset)[0]
 
-        # Pattern: [type_count][pointer][type_count]
-        # We search for first occurrence of count, then check at offset +2*ptr_size for second count
+        def va_to_offset(va):
+            for sec in self._data_sections:
+                if sec.address <= va < sec.address_end:
+                    off = sec.offset + va - sec.address
+                    if 0 <= off < len(raw_data):
+                        return off
+            return None
+
+        def is_data_va(va):
+            return any(sec.address <= va < sec.address_end
+                       for sec in self._data_sections)
+
         for section in self._data_sections:
-            section_data = raw_data[section.offset:section.offset_end]
+            section_data = raw_data[section.offset:min(section.offset_end, len(raw_data))]
             start = 0
-
             while True:
                 idx = section_data.find(count_bytes, start)
-                if idx == -1:
+                if idx < 0:
                     break
+                absolute = section.offset + idx
+                candidate_off = absolute - 10 * ptr_size
+                second_idx = idx + 2 * ptr_size
 
-                # Check alignment
-                if idx % ptr_size == 0:
-                    # Check if value at idx + 2*ptr_size is also type_count
-                    second_idx = idx + 2 * ptr_size
-                    if second_idx + ptr_size <= len(section_data):
-                        if ptr_size == 8:
-                            second_val = struct.unpack_from('<Q', section_data, second_idx)[0]
-                        else:
-                            second_val = struct.unpack_from('<I', section_data, second_idx)[0]
-
-                        if second_val == type_count:
-                            try:
-                                # Found the pattern! Now verify the types pointer
-                                # The next value after second count is the typeDefinitionsSizes pointer
-                                ptr_offset = section.offset + idx + 3 * ptr_size
-                                if ptr_size == 8:
-                                    pointer_va = struct.unpack_from('<Q', raw_data, ptr_offset)[0]
-                                else:
-                                    pointer_va = struct.unpack_from('<I', raw_data, ptr_offset)[0]
-
-                                # Map pointer VA to file offset
-                                pointer_offset = None
-                                for sec in self._data_sections:
-                                    if sec.address <= pointer_va < sec.address_end:
-                                        pointer_offset = pointer_va - sec.address + sec.offset
-                                        break
-
-                                if pointer_offset is not None:
-                                    # Read first few pointers to verify
-                                    sample_size = min(10, type_count)
-                                    valid = True
-                                    for i in range(sample_size):
-                                        sample_offset = pointer_offset + i * ptr_size
-                                        if sample_offset + ptr_size > len(raw_data):
-                                            valid = False
-                                            break
-                                        if ptr_size == 8:
-                                            ptr_val = struct.unpack_from('<Q', raw_data, sample_offset)[0]
-                                        else:
-                                            ptr_val = struct.unpack_from('<I', raw_data, sample_offset)[0]
-
-                                        # Check if pointer is in valid range
-                                        in_range = False
-                                        if self._pointer_in_exec:
-                                            for sec in self._exec_sections:
-                                                if sec.address <= ptr_val <= sec.address_end:
-                                                    in_range = True
-                                                    break
-                                        else:
-                                            for sec in self._data_sections:
-                                                if sec.address <= ptr_val <= sec.address_end:
-                                                    in_range = True
-                                                    break
-
-                                        if not in_range:
-                                            valid = False
-                                            break
-
-                                    if valid:
-                                        # Calculate MetadataRegistration address
-                                        # idx points to fieldOffsetsCount (field 10)
-                                        # MetadataRegistration is at field 0
-                                        # Offset from field 10 to field 0 = -10 * ptr_size
-                                        addr = section.offset + idx
-                                        result = addr - ptr_size * 10 - section.offset + section.address
-                                        return result
-                            except Exception:
-                                pass
-
+                if (absolute % ptr_size == 0 and candidate_off >= section.offset
+                        and second_idx + 4 <= len(section_data)
+                        and struct.unpack_from('<I', section_data, second_idx)[0] == type_count):
+                    candidate_end = candidate_off + 16 * ptr_size
+                    if candidate_end <= len(raw_data):
+                        types_va = read_ptr(candidate_off + 7 * ptr_size)
+                        field_offsets_va = read_ptr(candidate_off + 11 * ptr_size)
+                        sizes_va = read_ptr(candidate_off + 13 * ptr_size)
+                        types_off = va_to_offset(types_va)
+                        if (types_off is not None and is_data_va(field_offsets_va)
+                                and is_data_va(sizes_va)):
+                            sample_count = min(32, type_count)
+                            valid = True
+                            for i in range(sample_count):
+                                type_va = read_ptr(types_off + i * ptr_size)
+                                type_off = va_to_offset(type_va)
+                                if type_off is None:
+                                    valid = False
+                                    break
+                                bits_off = type_off + ptr_size
+                                if bits_off + 4 > len(raw_data):
+                                    valid = False
+                                    break
+                                bits = struct.unpack_from('<I', raw_data, bits_off)[0]
+                                type_enum = (bits >> 16) & 0xFF
+                                if type_enum > 0x40:
+                                    valid = False
+                                    break
+                            if valid:
+                                return candidate_off - section.offset + section.address
                 start = idx + 1
 
         return 0
@@ -333,8 +312,8 @@ class SectionHelper:
             buff = self._il2cpp.read_bytes(section.offset_end - section.offset)
 
             # Search for "mscorlib.dll"
-            for index in self._search_bytes(buff, self.FEATURE_BYTES):
-                dll_va = index + section.address
+            for index in self._search_feature_bytes(buff):
+                dll_va = index - section.offset + section.address
 
                 # Find references to this string
                 refs1 = find_refs_fast(dll_va)
@@ -428,7 +407,7 @@ class SectionHelper:
                     break
                 # Only yield if aligned to pointer size
                 if idx % self._il2cpp.pointer_size == 0:
-                    yield idx + section.address
+                    yield idx - section.offset + section.address
                 start = idx + 1
 
     def _search_bytes(self, data: bytes, pattern: bytes) -> Iterator[int]:
@@ -440,6 +419,13 @@ class SectionHelper:
                 break
             yield index
             start = index + 1
+
+    def _search_feature_bytes(self, data: bytes) -> Iterator[int]:
+        """Yield offsets of any supported generated-module name."""
+        matches = set()
+        for pattern in self.FEATURE_BYTES:
+            matches.update(self._search_bytes(data, pattern))
+        yield from sorted(matches)
 
     def _check_pointer_range_data_ra(self, pointer: int) -> bool:
         """Check if pointer is in data sections (raw address)."""
