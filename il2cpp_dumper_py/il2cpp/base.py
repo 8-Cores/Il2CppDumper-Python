@@ -293,7 +293,7 @@ class Il2Cpp(BinaryStream, ABC):
         type_pointers = self.map_vatr_array(mr.types, mr.types_count)
 
         # Read all types at once using batch reading
-        # Il2CppType is 12 bytes: ulong (8) + uint (4)
+        # Il2CppType is native pointer-sized data plus a uint32 bits field.
         self.types = []
         type_data_list = []
 
@@ -301,13 +301,16 @@ class Il2Cpp(BinaryStream, ABC):
         for ptr in type_pointers:
             offset = self.map_vatr(ptr)
             self.position = offset
-            data = self.read_bytes(12)
+            data = self.read_bytes((4 if self.is_32bit else 8) + 4)
             type_data_list.append((ptr, data))
 
         # Parse all types
         import struct
         for ptr, data in type_data_list:
-            datapoint, bits = struct.unpack('<QI', data)
+            if self.is_32bit:
+                datapoint, bits = struct.unpack('<II', data)
+            else:
+                datapoint, bits = struct.unpack('<QI', data)
             il2cpp_type = Il2CppType()
             il2cpp_type.datapoint = datapoint
             il2cpp_type.bits = bits
@@ -338,13 +341,17 @@ class Il2Cpp(BinaryStream, ABC):
         # Generic instances - batch read
         self.generic_inst_pointers = self.map_vatr_array(mr.generic_insts, mr.generic_insts_count)
 
-        # Il2CppGenericInst is 16 bytes (2 pointers)
+        # Il2CppGenericInst stores a uint32 argc and an aligned native pointer.
         self.generic_insts = []
         for ptr in self.generic_inst_pointers:
             offset = self.map_vatr(ptr)
             self.position = offset
-            data = self.read_bytes(16)
-            type_argc, type_argv = st.unpack('<QQ', data)
+            if self.is_32bit:
+                data = self.read_bytes(8)
+                type_argc, type_argv = st.unpack('<II', data)
+            else:
+                data = self.read_bytes(16)
+                type_argc, type_argv = st.unpack('<I4xQ', data)
             gi = Il2CppGenericInst()
             gi.type_argc = type_argc
             gi.type_argv = type_argv
