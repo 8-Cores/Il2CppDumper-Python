@@ -17,7 +17,6 @@ class NativeAbiTests(unittest.TestCase):
         slot = "I" if is_32bit else "Q"
         values = list(range(1, 18))
         payload = struct.pack("<" + slot * len(values), *values)
-        parsed = stream.read_class(Il2CppCodeRegistration, 0) if False else None
         stream = BinaryStream(payload)
         stream.is_32bit = is_32bit
         stream.version = 31.0
