@@ -592,7 +592,7 @@ class Il2CppType:
 class Il2CppGenericClass:
     """Generic class instance. All fields are pointer-sized (8 bytes on 64-bit)."""
     # Version <= 24.5
-    type_definition_index: int = ptr_version_field(max_ver=24.5, default=0)
+    type_definition_index: int = uint_version_field(max_ver=24.5, default=0)
     # Version 27+
     type: int = ptr_version_field(min_ver=27, default=0)
     context: Optional['Il2CppGenericContext'] = None
