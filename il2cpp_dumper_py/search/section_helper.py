@@ -282,7 +282,7 @@ class SectionHelper:
 
         # Helper to convert file offset to VA
         def offset_to_va(offset):
-            for section in self._data_sections:
+            for section in self._data_sections + self._exec_sections:
                 if section.offset <= offset < section.offset_end:
                     return offset - section.offset + section.address
             return None
