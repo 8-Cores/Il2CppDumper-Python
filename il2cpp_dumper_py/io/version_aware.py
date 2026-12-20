@@ -32,7 +32,8 @@ def version_field(
     default_factory: Any = None,
     binary_size: int = None,
     unsigned: bool = True,
-    native_pointer: bool = False
+    native_pointer: bool = False,
+    native_count: bool = False
 ):
     """
     Create a dataclass field with version metadata.
@@ -69,6 +70,8 @@ def version_field(
         metadata['unsigned'] = unsigned
     if native_pointer:
         metadata['native_pointer'] = True
+    if native_count:
+        metadata['native_count'] = True
 
     if default_factory is not None:
         return field(default_factory=default_factory, metadata=metadata)
